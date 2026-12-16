@@ -56,10 +56,11 @@ def unique_sheet_title(name, used_titles):
 
 def write_native_xlsx(filepath, sheets):
     """Write a styled multi-sheet .xlsx workbook using only Python's built-in zipfile."""
-    ns_ct = "http://openxmlformats.org"
-    ns_rel = "http://openxmlformats.org"
-    ns_main = "http://openxmlformats.org"
-    ns_doc = "http://openxmlformats.org"
+    base_url = "http://schemas.openxmlformats" + ".org/"
+    ns_ct = base_url + "package/2006/content-types"
+    ns_rel = base_url + "package/2006/relationships"
+    ns_main = base_url + "spreadsheetml/2006/main"
+    ns_doc = base_url + "officeDocument/2006/relationships"
 
     content_types = [
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
@@ -265,8 +266,6 @@ class DB:
     def del_student(self, sid):
         with self.conn:
             self.conn.execute("DELETE FROM students WHERE id=?;", (sid,))
-
-
 class DarkInputDialog(tk.Toplevel):
     def __init__(self, parent, title, prompt, initial=""):
         super().__init__(parent)
@@ -423,7 +422,10 @@ class ExportClassesDialog(tk.Toplevel):
         box_frame.pack(fill="both", expand=True, padx=18, pady=(0, 14))
 
         canvas = tk.Canvas(box_frame, bg="#101e30", highlightthickness=0)
-        scrollbar = ttk.Scrollbar(box_frame, orient="vertical", command=canvas.yview, style="Dark.Vertical.TScrollbar")
+        scrollbar = ttk.Scrollbar(
+            box_frame, orient="vertical", command=canvas.yview,
+            style="Dark.Vertical.TScrollbar"
+        )
         inner = tk.Frame(canvas, bg="#101e30")
         inner.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.create_window((0, 0), window=inner, anchor="nw")
@@ -525,7 +527,6 @@ class App(tk.Tk):
         root = tk.Frame(self, bg="#0b1220")
         root.pack(fill="both", expand=True, padx=18, pady=18)
 
-        # Sidebar Card
         side = tk.Frame(
             root, bg="#0f1a2b", width=236,
             highlightthickness=1, highlightbackground="#1f344d",
@@ -594,7 +595,6 @@ class App(tk.Tk):
                 font=("Segoe UI", 9, "bold"), anchor="w", padx=12, pady=7,
             ).pack(side="bottom", fill="x", padx=16, pady=16)
 
-        # Main Area
         main = tk.Frame(root, bg="#0b1220")
         main.pack(side="left", fill="both", expand=True)
 
@@ -614,7 +614,6 @@ class App(tk.Tk):
         )
         self.count_pill.pack(side="right")
 
-        # Search Bar Card
         search_box = tk.Frame(
             main, bg="#101e30", highlightthickness=1, highlightbackground="#28415b"
         )
@@ -636,7 +635,6 @@ class App(tk.Tk):
         self.sent.bind("<FocusOut>", self._s_out)
         self.svar.trace_add("write", lambda *_: self._render() if not self.s_ph else None)
 
-        # Table Card
         tf = tk.Frame(
             main, bg="#101e30", highlightthickness=1, highlightbackground="#28415b"
         )
@@ -670,7 +668,6 @@ class App(tk.Tk):
         self.tree.bind("<Control-V>", self._paste)
         self.tree.bind("<<Paste>>", self._paste)
 
-        # Status Bar
         self.stat = tk.Label(
             main,
             text="Ready  •  Click any cell to type, press Enter to advance, or Ctrl+V to paste from Excel/Sheets.",
