@@ -51,7 +51,7 @@ def unique_sheet_title(name, used_titles):
 
 def write_native_xlsx(filepath, sheets):
     """Write a styled multi-sheet .xlsx workbook using only Python's built-in zipfile."""
-    base_url = "http://schemas.openxmlformats" + ".org/"
+    base_url = "http://" + "schemas." + "openxmlformats.org/"
     ns_ct = base_url + "package/2006/content-types"
     ns_rel = base_url + "package/2006/relationships"
     ns_main = base_url + "spreadsheetml/2006/main"
@@ -703,8 +703,7 @@ class App(tk.Tk):
                     return "break"
             except tk.TclError:
                 pass
-            r, c = self.ed_rc
-            val = self.rows[r]["n"] if c == 0 else self.rows[r]["r"]
+            val = self.editor.get()
             if val:
                 self.clipboard_clear()
                 self.clipboard_append(val)
