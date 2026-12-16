@@ -18,7 +18,6 @@ if os.name == "nt" and not getattr(sys, "frozen", False):
     except Exception:
         pass
 
-
 def get_data_dir():
     if getattr(sys, "frozen", False):
         d = Path(sys.executable).resolve().parent
@@ -33,14 +32,11 @@ def get_data_dir():
             return f
     return Path(__file__).resolve().parent
 
-
 def reg_key(v):
     return "".join((v or "").split()).upper()
 
-
 def safe_name(s):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", s.strip()).rstrip(". ") or "Class_Export"
-
 
 def unique_sheet_title(name, used_titles):
     base = safe_name(name)[:31]
@@ -52,7 +48,6 @@ def unique_sheet_title(name, used_titles):
         counter += 1
     used_titles.add(title.lower())
     return title
-
 
 def write_native_xlsx(filepath, sheets):
     """Write a styled multi-sheet .xlsx workbook using only Python's built-in zipfile."""
@@ -168,7 +163,6 @@ def write_native_xlsx(filepath, sheets):
             sheet_lines.append("</worksheet>")
             zf.writestr(f"xl/worksheets/sheet{i}.xml", "\n".join(sheet_lines))
 
-
 def make_hover_btn(parent, text, command, bg="#163449", fg="#dfebff", hover_bg="#20516a",
                    hover_fg="#63e6df", border="#247b91", font=("Segoe UI", 10, "bold"),
                    anchor="center", padx=12, pady=8):
@@ -193,7 +187,6 @@ def make_hover_btn(parent, text, command, bg="#163449", fg="#dfebff", hover_bg="
     btn.bind("<Enter>", on_enter)
     btn.bind("<Leave>", on_leave)
     return btn
-
 
 class DB:
     def __init__(self, path):
@@ -328,7 +321,6 @@ class DarkInputDialog(tk.Toplevel):
         self.result = self.var.get()
         self.destroy()
 
-
 class DarkConfirmDialog(tk.Toplevel):
     def __init__(self, parent, title, message, confirm_text="Delete", danger=True):
         super().__init__(parent)
@@ -383,7 +375,6 @@ class DarkConfirmDialog(tk.Toplevel):
     def _yes(self):
         self.confirmed = True
         self.destroy()
-
 
 class ExportClassesDialog(tk.Toplevel):
     def __init__(self, parent, classes, default_cid=None):
@@ -642,7 +633,7 @@ class App(tk.Tk):
 
         self.tree = ttk.Treeview(
             tf, columns=("idx", "n", "r"), show="headings",
-            style="T.Treeview", selectmode="browse",
+            style="T.Treeview", selectmode="extended",
         )
         self.tree.heading("idx", text="#", anchor="center")
         self.tree.heading("n", text="STUDENT NAME", anchor="w")
@@ -664,13 +655,18 @@ class App(tk.Tk):
 
         self.tree.bind("<Button-1>", self._click)
         self.tree.bind("<Return>", self._on_tree_enter)
+        self.tree.bind("<Control-a>", self._select_all)
+        self.tree.bind("<Control-A>", self._select_all)
+        self.tree.bind("<Control-c>", self._copy)
+        self.tree.bind("<Control-C>", self._copy)
+        self.tree.bind("<<Copy>>", self._copy)
         self.tree.bind("<Control-v>", self._paste)
         self.tree.bind("<Control-V>", self._paste)
         self.tree.bind("<<Paste>>", self._paste)
 
         self.stat = tk.Label(
             main,
-            text="Ready  •  Click any cell to type, press Enter to advance, or Ctrl+V to paste from Excel/Sheets.",
+            text="Ready  •  Click a cell to edit, Shift/Ctrl+Click or Ctrl+A to select rows, Ctrl+C / Ctrl+V to copy & paste.",
             bg="#0f1a2b", fg="#9ec0e6", font=("Segoe UI", 10),
             anchor="w", padx=14, pady=9,
             highlightthickness=1, highlightbackground="#1f344d",
@@ -681,6 +677,60 @@ class App(tk.Tk):
         sel = self.tree.selection()
         r = self.iid_map.get(sel[0], 0) if sel else 0
         self._edit(r, self.last_col)
+        return "break"
+
+    def _select_all(self, _=None):
+        if not self.cid:
+            return "break"
+        self._save_ed()
+        items = [
+            iid for iid, idx in self.iid_map.items()
+            if self.rows[idx]["n"] or self.rows[idx]["r"]
+        ]
+        if items:
+            self.tree.selection_set(items)
+            self._msg(f"Selected {len(items)} student row(s). Press Ctrl+C to copy.")
+        return "break"
+
+    def _copy(self, _=None):
+        if self.editor and self.ed_rc:
+            try:
+                if self.editor.selection_present():
+                    txt = self.editor.selection_get()
+                    self.clipboard_clear()
+                    self.clipboard_append(txt)
+                    self._msg("Copied selected text.")
+                    return "break"
+            except tk.TclError:
+                pass
+            r, c = self.ed_rc
+            val = self.rows[r]["n"] if c == 0 else self.rows[r]["r"]
+            if val:
+                self.clipboard_clear()
+                self.clipboard_append(val)
+                self._msg("Copied cell value.")
+            return "break"
+
+        sel = self.tree.selection()
+        if not sel:
+            return "break"
+
+        out_lines = []
+        for iid in sel:
+            idx = self.iid_map.get(iid)
+            if idx is None:
+                continue
+            row = self.rows[idx]
+            if row["n"] or row["r"]:
+                out_lines.append(f"{row['n']}\t{row['r']}")
+
+        if not out_lines:
+            self._msg("Nothing to copy in selected blank row(s).")
+            return "break"
+
+        self.clipboard_clear()
+        self.clipboard_append("\n".join(out_lines))
+        self._msg(f"Copied {len(out_lines)} student row(s) to clipboard.")
         return "break"
 
     def _s_in(self, _):
@@ -748,7 +798,7 @@ class App(tk.Tk):
         if self.rows[-1]["n"] or self.rows[-1]["r"]:
             self.rows.append({"id": None, "n": "", "r": ""})
         self._render()
-        self._msg("Ready  •  Click any cell to type, press Enter to advance, or Ctrl+V to paste from Excel/Sheets.")
+        self._msg("Ready  •  Click a cell to edit, Shift/Ctrl+Click or Ctrl+A to select rows, Ctrl+C / Ctrl+V to copy & paste.")
 
     def _render(self):
         self.tree.delete(*self.tree.get_children())
@@ -771,6 +821,9 @@ class App(tk.Tk):
 
     def _click(self, ev):
         if not self.cid or self.tree.identify("region", ev.x, ev.y) != "cell":
+            return
+        if ev.state & 0x0001 or ev.state & 0x0004:
+            self._save_ed()
             return
         iid, col = self.tree.identify_row(ev.y), self.tree.identify_column(ev.x)
         if iid in self.iid_map and col in ("#2", "#3"):
@@ -819,6 +872,9 @@ class App(tk.Tk):
         e.bind("<KP_Enter>", self._enter)
         e.bind("<Escape>", lambda _: self._kill_ed())
         e.bind("<FocusOut>", lambda _: self._save_ed())
+        e.bind("<Control-c>", self._copy)
+        e.bind("<Control-C>", self._copy)
+        e.bind("<<Copy>>", self._copy)
         e.bind("<Control-v>", self._paste)
         e.bind("<Control-V>", self._paste)
         e.bind("<<Paste>>", self._paste)
@@ -1124,7 +1180,6 @@ class App(tk.Tk):
                 pass
             self.destroy()
 
-
 def build_windowed_exe():
     script = Path(__file__).resolve()
     py_exe = Path(sys.executable)
@@ -1141,7 +1196,6 @@ def build_windowed_exe():
     if res.returncode == 0:
         return True, str(script.parent / "BAF_Register.exe")
     return False, (res.stderr or res.stdout or "Make sure pyinstaller is installed (pip install pyinstaller).")
-
 
 if __name__ == "__main__":
     if "--windowed" in sys.argv and not getattr(sys, "frozen", False):
