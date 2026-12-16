@@ -321,7 +321,9 @@ class DarkInputDialog(tk.Toplevel):
         px, py = parent.winfo_rootx(), parent.winfo_rooty()
         pw, ph = parent.winfo_width(), parent.winfo_height()
         w, h = self.winfo_width(), self.winfo_height()
-        self.geometry(f"+{px + (pw - w) // 2}+{py + (ph - h) // 2}")
+        x = max(0, px + (pw - w) // 2)
+        y = max(0, py + (ph - h) // 2)
+        self.geometry(f"+{x}+{y}")
 
     def _ok(self):
         self.result = self.var.get()
@@ -375,7 +377,9 @@ class DarkConfirmDialog(tk.Toplevel):
         px, py = parent.winfo_rootx(), parent.winfo_rooty()
         pw, ph = parent.winfo_width(), parent.winfo_height()
         w, h = self.winfo_width(), self.winfo_height()
-        self.geometry(f"+{px + (pw - w) // 2}+{py + (ph - h) // 2}")
+        x = max(0, px + (pw - w) // 2)
+        y = max(0, py + (ph - h) // 2)
+        self.geometry(f"+{x}+{y}")
 
     def _yes(self):
         self.confirmed = True
@@ -459,7 +463,9 @@ class ExportClassesDialog(tk.Toplevel):
         self.update_idletasks()
         px, py = parent.winfo_rootx(), parent.winfo_rooty()
         pw, ph = parent.winfo_width(), parent.winfo_height()
-        self.geometry(f"+{px + (pw - self.winfo_width()) // 2}+{py + (ph - self.winfo_height()) // 2}")
+        x = max(0, px + (pw - self.winfo_width()) // 2)
+        y = max(0, py + (ph - self.winfo_height()) // 2)
+        self.geometry(f"+{x}+{y}")
         self.wait_window()
 
     def _set_all(self, value):
@@ -791,7 +797,11 @@ class App(tk.Tk):
         self.last_col = c
         iid = f"r{r}"
         if not self.tree.exists(iid):
-            return
+            if not self.s_ph and self.svar.get().strip():
+                self.svar.set("")
+                self.update_idletasks()
+            if not self.tree.exists(iid):
+                return
         self.tree.selection_set(iid)
         self.tree.see(iid)
         self.update_idletasks()
@@ -826,7 +836,11 @@ class App(tk.Tk):
         if not raw or not raw.strip():
             return "break"
 
-        lines = [line for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n") if line.strip()]
+        lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and not lines[-1].strip():
+            lines.pop()
         if not lines:
             return "break"
 
@@ -874,19 +888,21 @@ class App(tk.Tk):
         for parts in parsed:
             while curr_r >= len(self.rows):
                 self.rows.append({"id": None, "n": "", "r": ""})
-            row = self.rows[curr_r]
 
+            if not any(parts):
+                curr_r += 1
+                continue
+
+            row = self.rows[curr_r]
             if len(parts) >= 2:
-                nn = parts[0]
-                nr = parts[1].upper()
+                nn, nr = parts[0], parts[1].upper()
             elif start_c == 1:
-                nn = row["n"].strip()
-                nr = parts[0].upper()
+                nn, nr = row["n"].strip(), parts[0].upper()
             else:
-                nn = parts[0]
-                nr = row["r"].strip().upper()
+                nn, nr = parts[0], row["r"].strip().upper()
 
             if not nn and not nr:
+                curr_r += 1
                 continue
 
             rk = reg_key(nr)
@@ -925,7 +941,7 @@ class App(tk.Tk):
         if not self.ed_rc:
             return "break"
         r, c = self.ed_rc
-        if not self._save_ed():
+        if not self._save_ed(reopen=True):
             return "break"
         if c == 0:
             self.after(10, lambda: self._edit(r, 1))
@@ -936,7 +952,7 @@ class App(tk.Tk):
             self.after(10, lambda: self._edit(r + 1, 0))
         return "break"
 
-    def _save_ed(self):
+    def _save_ed(self, reopen=False):
         if not self.editor or not self.ed_rc:
             return True
         r, c = self.ed_rc
@@ -960,9 +976,11 @@ class App(tk.Tk):
             return True
         if reg_key(nr) and self.db.dup_reg(self.cid, reg_key(nr), row["id"]):
             self._msg("REJECTED: This registration number is already used in this class. Enter a different number.", True)
-            row["n"], row["r"] = nn, ""
+            if not row["id"]:
+                row["n"], row["r"] = nn, ""
             self._render()
-            self.after(10, lambda: self._edit(r, 1))
+            if reopen:
+                self.after(10, lambda: self._edit(r, 1))
             return False
         try:
             if not row["id"]:
@@ -1098,9 +1116,16 @@ class App(tk.Tk):
             messagebox.showerror("Build Failed", info, parent=self)
 
     def _close(self):
-        self._save_ed()
-        self.db.conn.close()
-        self.destroy()
+        try:
+            self._save_ed()
+        except Exception:
+            pass
+        finally:
+            try:
+                self.db.conn.close()
+            except Exception:
+                pass
+            self.destroy()
 
 
 def build_windowed_exe():
