@@ -4,10 +4,10 @@ import sqlite3
 import subprocess
 import sys
 import tkinter as tk
+import zipfile
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-import openpyxl
-from openpyxl.styles import Font, PatternFill
+from xml.sax.saxutils import escape
 
 if os.name == "nt" and not getattr(sys, "frozen", False):
     try:
@@ -52,6 +52,120 @@ def unique_sheet_title(name, used_titles):
         counter += 1
     used_titles.add(title.lower())
     return title
+
+
+def write_native_xlsx(filepath, sheets):
+    """Write a styled multi-sheet .xlsx workbook using only Python's built-in zipfile."""
+    ns_ct = "http://openxmlformats.org"
+    ns_rel = "http://openxmlformats.org"
+    ns_main = "http://openxmlformats.org"
+    ns_doc = "http://openxmlformats.org"
+
+    content_types = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        f'<Types xmlns="{ns_ct}">',
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+        '<Default Extension="xml" ContentType="application/xml"/>',
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>',
+    ]
+    for i in range(1, len(sheets) + 1):
+        content_types.append(
+            f'<Override PartName="/xl/worksheets/sheet{i}.xml" '
+            'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        )
+    content_types.append("</Types>")
+
+    root_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Relationships xmlns="{ns_rel}">'
+        f'<Relationship Id="rId1" Type="{ns_doc}/officeDocument" Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+
+    wb_sheets_xml = []
+    wb_rels_xml = [
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+        f'<Relationships xmlns="{ns_rel}">',
+    ]
+    for i, (title, _) in enumerate(sheets, start=1):
+        wb_sheets_xml.append(
+            f'<sheet name="{escape(title)}" sheetId="{i}" r:id="rId{i}"/>'
+        )
+        wb_rels_xml.append(
+            f'<Relationship Id="rId{i}" Type="{ns_doc}/worksheet" Target="worksheets/sheet{i}.xml"/>'
+        )
+    wb_rels_xml.append(
+        f'<Relationship Id="rId{len(sheets) + 1}" Type="{ns_doc}/styles" Target="styles.xml"/>'
+    )
+    wb_rels_xml.append("</Relationships>")
+
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<workbook xmlns="{ns_main}" xmlns:r="{ns_doc}">'
+        f"<sheets>{''.join(wb_sheets_xml)}</sheets>"
+        "</workbook>"
+    )
+
+    styles_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<styleSheet xmlns="{ns_main}">'
+        '<fonts count="2">'
+        '<font><sz val="11"/><name val="Segoe UI"/></font>'
+        '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Segoe UI"/></font>'
+        "</fonts>"
+        '<fills count="3">'
+        '<fill><patternFill patternType="none"/></fill>'
+        '<fill><patternFill patternType="gray125"/></fill>'
+        '<fill><patternFill patternType="solid"><fgColor rgb="FF203957"/></patternFill></fill>'
+        "</fills>"
+        '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        '<cellXfs count="2">'
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+        '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+        "</cellXfs>"
+        "</styleSheet>"
+    )
+
+    with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "\n".join(content_types))
+        zf.writestr("_rels/.rels", root_rels)
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", "\n".join(wb_rels_xml))
+        zf.writestr("xl/styles.xml", styles_xml)
+
+        for i, (_, rows) in enumerate(sheets, start=1):
+            last_row = max(1, len(rows) + 1)
+            sheet_lines = [
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+                f'<worksheet xmlns="{ns_main}">',
+                '<sheetViews><sheetView workbookViewId="0">'
+                '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+                "</sheetView></sheetViews>",
+                "<cols>"
+                '<col min="1" max="1" width="45" customWidth="1"/>'
+                '<col min="2" max="2" width="30" customWidth="1"/>'
+                "</cols>",
+                "<sheetData>",
+                '<row r="1">'
+                '<c r="A1" s="1" t="inlineStr"><is><t>STUDENT NAME</t></is></c>'
+                '<c r="B1" s="1" t="inlineStr"><is><t>REGISTRATION NUMBER</t></is></c>'
+                "</row>",
+            ]
+            for r_idx, (name, reg) in enumerate(rows, start=2):
+                n_esc = escape(name or "")
+                r_esc = escape(reg or "")
+                sheet_lines.append(
+                    f'<row r="{r_idx}">'
+                    f'<c r="A{r_idx}" t="inlineStr"><is><t xml:space="preserve">{n_esc}</t></is></c>'
+                    f'<c r="B{r_idx}" t="inlineStr"><is><t xml:space="preserve">{r_esc}</t></is></c>'
+                    "</row>"
+                )
+            sheet_lines.append("</sheetData>")
+            sheet_lines.append(f'<autoFilter ref="A1:B{last_row}"/>')
+            sheet_lines.append("</worksheet>")
+            zf.writestr(f"xl/worksheets/sheet{i}.xml", "\n".join(sheet_lines))
 
 
 def make_hover_btn(parent, text, command, bg="#163449", fg="#dfebff", hover_bg="#20516a",
@@ -313,15 +427,23 @@ class ExportClassesDialog(tk.Toplevel):
         canvas.pack(side="left", fill="both", expand=True, padx=6, pady=6)
         scrollbar.pack(side="right", fill="y")
 
+        def _on_wheel(ev):
+            canvas.yview_scroll(int(-1 * (ev.delta / 120)), "units")
+
+        canvas.bind("<MouseWheel>", _on_wheel)
+        inner.bind("<MouseWheel>", _on_wheel)
+
         for cid, cname in classes:
             var = tk.BooleanVar(value=(cid == default_cid))
             self.vars.append((cid, cname, var))
-            tk.Checkbutton(
+            cb = tk.Checkbutton(
                 inner, text=cname, variable=var, bg="#101e30", fg="#dfebff",
                 selectcolor="#193449", activebackground="#101e30",
                 activeforeground="#63e6df", font=("Segoe UI", 11),
                 anchor="w", padx=6, pady=4, cursor="hand2",
-            ).pack(fill="x")
+            )
+            cb.pack(fill="x")
+            cb.bind("<MouseWheel>", _on_wheel)
 
         btn_row = tk.Frame(self, bg="#0f1a2b")
         btn_row.pack(fill="x", padx=18, pady=(0, 16))
@@ -537,7 +659,7 @@ class App(tk.Tk):
         vsb.pack(side="right", fill="y")
 
         self.tree.bind("<Button-1>", self._click)
-        self.tree.bind("<Return>", lambda _: self._edit(0, 0))
+        self.tree.bind("<Return>", self._on_tree_enter)
         self.tree.bind("<Control-v>", self._paste)
         self.tree.bind("<Control-V>", self._paste)
         self.tree.bind("<<Paste>>", self._paste)
@@ -551,6 +673,12 @@ class App(tk.Tk):
             highlightthickness=1, highlightbackground="#1f344d",
         )
         self.stat.pack(fill="x")
+
+    def _on_tree_enter(self, _):
+        sel = self.tree.selection()
+        r = self.iid_map.get(sel[0], 0) if sel else 0
+        self._edit(r, self.last_col)
+        return "break"
 
     def _s_in(self, _):
         if self.s_ph:
@@ -895,19 +1023,8 @@ class App(tk.Tk):
             self.db.del_class(self.cid)
             self._load_classes()
 
-    def _write_class_sheet(self, ws, cid):
-        ws.append(["STUDENT NAME", "REGISTRATION NUMBER"])
-        for col in (1, 2):
-            c = ws.cell(1, col)
-            c.font = Font(name="Segoe UI", bold=True, color="FFFFFF")
-            c.fill = PatternFill("solid", fgColor="203957")
-        sts = self.db.students(cid)
-        for s in sts:
-            ws.append([s["name"] or "", s["reg"] or ""])
-        ws.column_dimensions["A"].width = 45
-        ws.column_dimensions["B"].width = 30
-        ws.freeze_panes = "A2"
-        ws.auto_filter.ref = f"A1:B{max(1, len(sts) + 1)}"
+    def _get_class_rows(self, cid):
+        return [(s["name"] or "", s["reg"] or "") for s in self.db.students(cid)]
 
     def _exp_cls(self):
         if not self.cid:
@@ -925,11 +1042,8 @@ class App(tk.Tk):
         if not path.lower().endswith(".xlsx"):
             path += ".xlsx"
         try:
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = unique_sheet_title(self.cname, set())
-            self._write_class_sheet(ws, self.cid)
-            wb.save(path)
+            title = unique_sheet_title(self.cname, set())
+            write_native_xlsx(path, [(title, self._get_class_rows(self.cid))])
             self._msg(f"Exported to: {path}")
             messagebox.showinfo("Export Complete", f"Saved to:\n{path}", parent=self)
         except Exception as e:
@@ -959,13 +1073,12 @@ class App(tk.Tk):
         if not path.lower().endswith(".xlsx"):
             path += ".xlsx"
         try:
-            wb = openpyxl.Workbook()
             used_titles = set()
-            for i, (cid, cname) in enumerate(dlg.selected):
-                ws = wb.active if i == 0 else wb.create_sheet()
-                ws.title = unique_sheet_title(cname, used_titles)
-                self._write_class_sheet(ws, cid)
-            wb.save(path)
+            sheets = [
+                (unique_sheet_title(cname, used_titles), self._get_class_rows(cid))
+                for cid, cname in dlg.selected
+            ]
+            write_native_xlsx(path, sheets)
             count = len(dlg.selected)
             self._msg(f"Exported {count} class(es) to: {path}")
             messagebox.showinfo("Export Complete", f"Exported {count} class(es) to:\n{path}", parent=self)
